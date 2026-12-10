@@ -9,24 +9,11 @@ test('authenticated non-admin can generate images, subject to rate limit',async(
  for(let i=0;i<3;i++)assert.equal((await mediaAPI(env,{username:'alice'},'/api/media/image',{prompt:'A landscape'})).status,200);
  assert.equal((await mediaAPI(env,{username:'alice'},'/api/media/image',{prompt:'A landscape'})).status,429);assert.equal(calls,3);db.raw.close();
 });
-test('video creation is not repeated and content is owner restricted',async()=>{
+test('legacy Sora video creation endpoint returns 410 without calling upstream',async()=>{
  const db=database(),env={DB:db,OPENAI_API_KEY:'test-key'},id='12345678-1234-1234-1234-123456789abc';let calls=0;
- const send=async(url,opts)=>{calls++;assert.equal(opts.redirect,'manual');assert.equal(opts.headers.Authorization,'Bearer test-key');return Response.json({id:'video_test123',status:'queued'});};
- const input={prompt:'A wave',request_id:id};
- assert.equal((await mediaAPI(env,{username:'alice'},'/api/media/video/create',input,send)).status,200);
- assert.equal((await mediaAPI(env,{username:'alice'},'/api/media/video/create',input,send)).status,200);assert.equal(calls,1);
- assert.equal((await mediaAPI(env,{username:'bob'},'/api/media/video/content',{id},send)).status,409);assert.equal(calls,1);db.raw.close();
-});
-test('uncertain video submission is retained and never resubmitted',async()=>{
- const db=database(),env={DB:db,OPENAI_API_KEY:'test-key'},input={prompt:'A wave',request_id:'12345678-1234-1234-1234-123456789abc'};let calls=0;
- const send=async()=>{calls++;throw Error('timeout');};
- assert.equal((await mediaAPI(env,{username:'alice'},'/api/media/video/create',input,send)).status,502);
- const result=await mediaAPI(env,{username:'alice'},'/api/media/video/create',input,send);assert.equal((await result.json()).status,'unconfirmed');assert.equal(calls,1);db.raw.close();
-});
-test('definite provider rejection can be checked without allowing duplicate charges',async()=>{
- const db=database(),env={DB:db,OPENAI_API_KEY:'test-key'},input={prompt:'A wave',request_id:'12345678-1234-1234-1234-123456789abc'};
- await mediaAPI(env,{username:'alice'},'/api/media/video/create',input,async()=>new Response('',{status:403}));
- const status=await mediaAPI(env,{username:'alice'},'/api/media/video/status',{id:input.request_id});assert.equal((await status.json()).status,'failed');db.raw.close();
+ const send=async()=>{calls++;throw Error('Must not call retired Sora API');};
+ const response=await mediaAPI(env,{username:'alice'},'/api/media/video/create',{prompt:'A wave',request_id:id},send);
+ assert.equal(response.status,410);assert.equal(calls,0);db.raw.close();
 });
 
 test('neural speech uses Vietnamese instructions and returns private audio',async()=>{
